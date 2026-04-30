@@ -356,6 +356,19 @@ function parsePrice(val) {
   return (isNaN(n) || t === '') ? t : n;
 }
 
+// Normaliza nombres de categoría del Sheet a los valores que usan los filtros
+const CAT_MAP = {
+  'innovation products': 'Innovation',
+  'innovation': 'Innovation',
+  'core ads': 'Core Ads',
+  'comms': 'Comms',
+};
+
+// Extrae solo el nombre de un campo como "Laura León — Operation Team"
+function stripRole(str) {
+  return (str || '').split(/\s*[—–-]\s*/)[0].trim();
+}
+
 function csvRowToProduct(row) {
   const precios = {};
   ['MX','CO','AR','PE','CL','BR','EC'].forEach(c => {
@@ -386,12 +399,15 @@ function csvRowToProduct(row) {
       return {icon:'✓', t: s, d: ''};
     });
 
-  const ops = [row.stakeholder_ops, row.stakeholder_ops_2].filter(s => s && s.trim());
+  const rawCat = (row.producto_categoria || '').trim();
+  const categoria = CAT_MAP[rawCat.toLowerCase()] || rawCat;
+
+  const ops = [stripRole(row.stakeholder_ops), stripRole(row.stakeholder_ops_2)].filter(s => s);
 
   return {
     id: slugify(row.producto_nombre || ''),
     nombre: (row.producto_nombre || '').trim(),
-    categoria: (row.producto_categoria || '').trim(),
+    categoria,
     funnel: (row.parte_del_funnel || '').trim(),
     disponible: (row.disponible_desde || '').trim(),
     paises: (row.paises_disponibles || '').trim(),
@@ -421,7 +437,7 @@ function csvRowToProduct(row) {
     atribucion: (row.atribucion || '').trim(),
     segmentacion: (row.segmentacion || '').trim(),
     sh_ops: ops,
-    sh_product: (row.stakeholder_product || '').trim(),
+    sh_product: stripRole(row.stakeholder_product),
     sh_roles: {ops:'Operation Team', prod:'Product Team'},
     fechas: null
   };
@@ -429,9 +445,16 @@ function csvRowToProduct(row) {
 
 function parseCSV(text) {
   const lines = text.replace(/\r\n/g,'\n').replace(/\r/g,'\n').split('\n');
-  if (!lines.length) return [];
-  const headers = parseCSVLine(lines[0]).map(h => h.trim());
-  return lines.slice(1)
+  if (lines.length < 2) return [];
+  // La primera fila puede ser una fila de secciones (▌ IDENTIDAD...).
+  // Buscamos la fila que contiene 'producto_nombre' como header real.
+  let headerIdx = 0;
+  for (let i = 0; i < Math.min(lines.length, 5); i++) {
+    if (lines[i].includes('producto_nombre')) { headerIdx = i; break; }
+  }
+  // Limpiamos headers: quitamos asteriscos y espacios extra
+  const headers = parseCSVLine(lines[headerIdx]).map(h => h.trim().replace(/\s*\*\s*$/, ''));
+  return lines.slice(headerIdx + 1)
     .filter(l => l.trim())
     .map(line => {
       const vals = parseCSVLine(line);
